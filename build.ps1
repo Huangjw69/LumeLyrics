@@ -16,7 +16,9 @@ $refs = @('mscorlib.dll', 'System.dll', 'System.Core.dll', 'System.Data.dll', 'S
     ForEach-Object { '/r:' + (Join-Path $fx $_) }
 $res = @(
     ('/resource:' + (Join-Path $root 'assets\bg_sansai.jpg') + ',bg_sansai.jpg'),
-    ('/resource:' + (Join-Path $root 'assets\bg_mygo_mujica.jpg') + ',bg_mygo_mujica.jpg')
+    ('/resource:' + (Join-Path $root 'assets\bg_mygo_mujica.jpg') + ',bg_mygo_mujica.jpg'),
+    ('/resource:' + (Join-Path $root 'assets\bg_pbz.jpg') + ',bg_pbz.jpg'),
+    ('/resource:' + (Join-Path $root 'assets\bg_silksong.jpg') + ',bg_silksong.jpg')
 )
 
 & $csc /nologo /target:library /platform:x86 /optimize+ ('/out:' + $out) $refs $res $srcs

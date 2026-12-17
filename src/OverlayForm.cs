@@ -864,7 +864,7 @@ namespace MusicBeePlugin
             var m = new ContextMenuStrip { ShowCheckMargin = true };
 
             var themeMenu = new ToolStripMenuItem("主题");
-            string[] themeNames = { "DeepSeek 蓝", "Kimi 墨", "三色绘恋", "MyGO × Ave Mujica" };
+            string[] themeNames = { "DeepSeek 蓝", "Kimi 墨", "三色绘恋", "MyGO × Ave Mujica", "影之刃零", "丝之歌" };
             for (int i = 0; i < themeNames.Length; i++)
             {
                 int idx = i;

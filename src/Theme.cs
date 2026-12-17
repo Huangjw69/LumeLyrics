@@ -7,7 +7,7 @@ namespace MusicBeePlugin
 {
     /// <summary>
     /// Colour palette + geometry for the floating lyric card.
-    /// 0 DeepSeek 蓝 · 1 Kimi 墨 · 2 三色绘恋 · 3 MyGO × Ave Mujica.
+    /// 0 DeepSeek 蓝 · 1 Kimi 墨 · 2 三色绘恋 · 3 MyGO × Ave Mujica · 4 影之刃零 · 5 丝之歌.
     /// All themes keep the same layout; only colours (and an optional thin top stripe) change.
     /// </summary>
     internal sealed class Theme
@@ -68,6 +68,8 @@ namespace MusicBeePlugin
                 case 1: return Kimi;
                 case 2: return Sansai;
                 case 3: return MyGoMujica;
+                case 4: return PhantomBlade;
+                case 5: return Silksong;
                 default: return DeepSeek;
             }
         }
@@ -159,6 +161,62 @@ namespace MusicBeePlugin
             BgResource = "bg_mygo_mujica.jpg",
             BgImageOpacity = 0.55f,
             BgVeilAlpha = 160,
+        };
+
+        // 影之刃零：墨绿暗底，刀锋血红、斗笠赭金、霜白，封面为斗笠刀客。
+        public static readonly Theme PhantomBlade = new Theme
+        {
+            Name = "影之刃零",
+            CardTop = Color.FromArgb(249, 26, 30, 25),
+            CardBottom = Color.FromArgb(248, 13, 16, 14),
+            Border = Color.FromArgb(62, 208, 176, 108),
+            SungA = Color.FromArgb(255, 214, 74, 56),    // 刀锋血红
+            SungB = Color.FromArgb(255, 228, 172, 96),   // 斗笠赭金
+            SungC = Color.FromArgb(255, 242, 232, 214),  // 霜白
+            Unsung = Color.FromArgb(255, 206, 198, 178),
+            NextText = Color.FromArgb(226, 176, 168, 148),
+            HeaderText = Color.FromArgb(188, 184, 176, 156),
+            ProgressTrack = Color.FromArgb(26, 255, 255, 255),
+            ProgressFill1 = Color.FromArgb(255, 214, 74, 56),
+            ProgressFill2 = Color.FromArgb(255, 228, 172, 96),
+            Equalizer = Color.FromArgb(235, 228, 172, 96),
+            TopStripe = new[]
+            {
+                Color.FromArgb(255, 214, 74, 56),
+                Color.FromArgb(255, 228, 172, 96),
+                Color.FromArgb(255, 242, 232, 214),
+            },
+            BgResource = "bg_pbz.jpg",
+            BgImageOpacity = 0.55f,
+            BgVeilAlpha = 165,
+        };
+
+        // 丝之歌：深绛底，绯红斗篷、焰橙、骨白面具，封面为黄蜂女。
+        public static readonly Theme Silksong = new Theme
+        {
+            Name = "丝之歌",
+            CardTop = Color.FromArgb(249, 32, 14, 20),
+            CardBottom = Color.FromArgb(248, 18, 9, 12),
+            Border = Color.FromArgb(58, 240, 160, 128),
+            SungA = Color.FromArgb(255, 219, 56, 66),    // 绯红斗篷
+            SungB = Color.FromArgb(255, 255, 158, 85),   // 焰橙
+            SungC = Color.FromArgb(255, 247, 238, 220),  // 骨白面具
+            Unsung = Color.FromArgb(255, 228, 212, 198),
+            NextText = Color.FromArgb(226, 208, 188, 172),
+            HeaderText = Color.FromArgb(190, 206, 186, 168),
+            ProgressTrack = Color.FromArgb(26, 255, 255, 255),
+            ProgressFill1 = Color.FromArgb(255, 219, 56, 66),
+            ProgressFill2 = Color.FromArgb(255, 255, 158, 85),
+            Equalizer = Color.FromArgb(235, 255, 158, 85),
+            TopStripe = new[]
+            {
+                Color.FromArgb(255, 219, 56, 66),
+                Color.FromArgb(255, 255, 158, 85),
+                Color.FromArgb(255, 247, 238, 220),
+            },
+            BgResource = "bg_silksong.jpg",
+            BgImageOpacity = 0.55f,
+            BgVeilAlpha = 165,
         };
     }
 }

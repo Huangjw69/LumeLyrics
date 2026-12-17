@@ -37,8 +37,8 @@ namespace MusicBeePlugin
 
             AddLabel("主题", y); _theme.Location = new Point(150, y - 2); _theme.Width = 240;
             _theme.DropDownStyle = ComboBoxStyle.DropDownList;
-            _theme.Items.AddRange(new object[] { "DeepSeek 蓝", "Kimi 墨", "三色绘恋", "MyGO × Ave Mujica" });
-            _theme.SelectedIndex = Math.Max(0, Math.Min(3, s.Theme));
+            _theme.Items.AddRange(new object[] { "DeepSeek 蓝", "Kimi 墨", "三色绘恋", "MyGO × Ave Mujica", "影之刃零", "丝之歌" });
+            _theme.SelectedIndex = Math.Max(0, Math.Min(5, s.Theme));
             Controls.Add(_theme); y += 40;
 
             AddLabel("字号（pt）", y); _font.Location = new Point(150, y - 2); _font.Width = 100;
