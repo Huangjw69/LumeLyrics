@@ -1,0 +1,5 @@
+# build output (dist zip is committed on purpose)
+build/
+*.user
+*.suo
+.vs/
