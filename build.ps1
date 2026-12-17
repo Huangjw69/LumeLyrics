@@ -18,7 +18,8 @@ $res = @(
     ('/resource:' + (Join-Path $root 'assets\bg_sansai.jpg') + ',bg_sansai.jpg'),
     ('/resource:' + (Join-Path $root 'assets\bg_mygo_mujica.jpg') + ',bg_mygo_mujica.jpg'),
     ('/resource:' + (Join-Path $root 'assets\bg_pbz.jpg') + ',bg_pbz.jpg'),
-    ('/resource:' + (Join-Path $root 'assets\bg_silksong.jpg') + ',bg_silksong.jpg')
+    ('/resource:' + (Join-Path $root 'assets\bg_silksong.jpg') + ',bg_silksong.jpg'),
+    ('/resource:' + (Join-Path $root 'assets\bg_seaofsorrow.jpg') + ',bg_seaofsorrow.jpg')
 )
 
 & $csc /nologo /target:library /platform:x86 /optimize+ ('/out:' + $out) $refs $res $srcs

@@ -48,8 +48,8 @@ namespace MusicBeePlugin
             _about.TargetApplication = "";
             _about.Type = PluginType.General;
             _about.VersionMajor = 1;
-            _about.VersionMinor = 1;
-            _about.Revision = 1;
+            _about.VersionMinor = 2;
+            _about.Revision = 0;
             _about.MinInterfaceVersion = MinInterfaceVersion;
             _about.MinApiRevision = MinApiRevision;
             _about.ReceiveNotifications = ReceiveNotificationFlags.PlayerEvents;

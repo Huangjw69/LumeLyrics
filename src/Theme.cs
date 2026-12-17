@@ -7,7 +7,7 @@ namespace MusicBeePlugin
 {
     /// <summary>
     /// Colour palette + geometry for the floating lyric card.
-    /// 0 DeepSeek 蓝 · 1 Kimi 墨 · 2 三色绘恋 · 3 MyGO × Ave Mujica · 4 影之刃零 · 5 丝之歌.
+    /// 0 DeepSeek 蓝 · 1 Kimi 墨 · 2 三色绘恋 · 3 MyGO × Ave Mujica · 4 影之刃零 · 5 丝之歌 · 6 悲恸之海.
     /// All themes keep the same layout; only colours (and an optional thin top stripe) change.
     /// </summary>
     internal sealed class Theme
@@ -70,6 +70,7 @@ namespace MusicBeePlugin
                 case 3: return MyGoMujica;
                 case 4: return PhantomBlade;
                 case 5: return Silksong;
+                case 6: return SeaOfSorrow;
                 default: return DeepSeek;
             }
         }
@@ -215,6 +216,34 @@ namespace MusicBeePlugin
                 Color.FromArgb(255, 247, 238, 220),
             },
             BgResource = "bg_silksong.jpg",
+            BgImageOpacity = 0.55f,
+            BgVeilAlpha = 165,
+        };
+
+        // 悲恸之海（丝之歌 Sea of Sorrow）：深海青底，潮青、浪白、绯红，封面为黄蜂女与溅起的水花。
+        public static readonly Theme SeaOfSorrow = new Theme
+        {
+            Name = "悲恸之海",
+            CardTop = Color.FromArgb(249, 12, 34, 44),
+            CardBottom = Color.FromArgb(248, 6, 18, 28),
+            Border = Color.FromArgb(60, 110, 205, 220),
+            SungA = Color.FromArgb(255, 64, 199, 214),   // 潮青
+            SungB = Color.FromArgb(255, 226, 246, 244),  // 浪白
+            SungC = Color.FromArgb(255, 232, 70, 92),    // 绯红
+            Unsung = Color.FromArgb(255, 184, 212, 218),
+            NextText = Color.FromArgb(226, 160, 190, 200),
+            HeaderText = Color.FromArgb(188, 165, 190, 204),
+            ProgressTrack = Color.FromArgb(26, 255, 255, 255),
+            ProgressFill1 = Color.FromArgb(255, 64, 199, 214),
+            ProgressFill2 = Color.FromArgb(255, 232, 70, 92),
+            Equalizer = Color.FromArgb(235, 95, 210, 220),
+            TopStripe = new[]
+            {
+                Color.FromArgb(255, 64, 199, 214),
+                Color.FromArgb(255, 226, 246, 244),
+                Color.FromArgb(255, 232, 70, 92),
+            },
+            BgResource = "bg_seaofsorrow.jpg",
             BgImageOpacity = 0.55f,
             BgVeilAlpha = 165,
         };
