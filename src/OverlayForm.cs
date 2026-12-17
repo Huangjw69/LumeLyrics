@@ -70,6 +70,7 @@ namespace MusicBeePlugin
         private ToolStripMenuItem _trayUnlock, _trayShow;
         private Icon _trayIconNormal, _trayIconLock;
         private bool _posDirty;
+        private bool _widthSeeded;
         private long _lastMove;
         private bool _loaded;
 
@@ -562,12 +563,14 @@ namespace MusicBeePlugin
             int want = _songWidth;
             if (want < MinW) want = MinW;
             if (want > MaxW) want = MaxW;
-            if (want == _w) return;
+            if (want == _w) { _widthSeeded = true; return; }
             int centerX = Left + _w / 2;
             _w = want;
             EnsureCanvas(_w, _h);
             if (Width != _w || Height != _h) Size = new Size(_w, _h);
-            Left = centerX - _w / 2; // grow / shrink around the same centre
+            // 第一次定宽（启动后歌词加载完）沿用已保存的位置；之后换曲、改字号才以中心为轴伸缩。
+            if (_widthSeeded) Left = centerX - _w / 2;
+            _widthSeeded = true;
             ClampToScreen();
         }
 

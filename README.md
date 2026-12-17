@@ -22,7 +22,7 @@ MusicBee 的桌面歌词插件：置顶圆角卡片、逐字染色、下一句 /
 2. 把 `mb_LumeLyrics.dll` 复制到 MusicBee 的 Plugins 目录。安装版默认是 `C:\Program Files (x86)\MusicBee\Plugins`，便携版是 MusicBee 文件夹下的 `Plugins`。
 3. 启动 MusicBee，播放一首带同步歌词（LRC）的歌，歌词条出现在桌面下方。
 
-也可以下载 Release 里的 `LumeLyrics-v1.1.0.zip`，解压后按包内 `使用说明.txt` 安装。
+也可以下载 Release 里的 `LumeLyrics-v1.1.1.zip`，解压后按包内 `使用说明.txt` 安装。
 
 ## 主题
 
@@ -59,7 +59,7 @@ src/
   MusicBeeInterface.cs  MusicBee 官方插件 SDK 接口声明（原样）
 assets/                 四张主题背景图
 build.ps1               编译脚本
-dist/LumeLyrics-v1.1.0.zip  发布包（DLL、使用说明、LICENSE）
+dist/LumeLyrics-v1.1.1.zip  发布包（DLL、使用说明、LICENSE）
 ```
 
 ## 已知限制
