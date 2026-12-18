@@ -16,17 +16,24 @@ namespace MusicBeePlugin
     /// </summary>
     internal sealed class OverlayForm : Form
     {
-        private const int MinW = 280;          // pill width follows the text width, clamped
-        private const int MaxW = 800;
-        private const int MaxContentW = MaxW - 2 * PadX;
-        private const int PadX = 28;
-        private const int PadTop = 12;
-        private const int PadBottom = 10;
-        private const int HeaderH = 16;
-        private const int GapHeader = 6;
-        private const int GapMain = 2;
-        private const int GapNext = 6;
-        private const int ProgressH = 2;
+        // 96-dpi base metrics. LayoutCard scales them by _k (screen DPI / 96) so the card keeps
+        // the same physical size on a 4K display with scaling (125%-200%).
+        private const int BaseMinW = 280;      // pill width follows the text width, clamped
+        private const int BaseMaxW = 800;
+        private const int BasePadX = 28;
+        private const int BasePadTop = 12;
+        private const int BasePadBottom = 10;
+        private const int BaseHeaderH = 16;
+        private const int BaseGapHeader = 6;
+        private const int BaseGapMain = 2;
+        private const int BaseGapNext = 6;
+        private const int BaseProgressH = 2;
+
+        private float _k = 1f;                 // display scale: _g.DpiY / 96
+        private float _padX = BasePadX, _padTop = BasePadTop, _padBottom = BasePadBottom;
+        private float _headerH = BaseHeaderH, _gapHeader = BaseGapHeader, _gapMain = BaseGapMain, _gapNext = BaseGapNext, _progressH = BaseProgressH;
+        private float _maxContentW = BaseMaxW - 2 * BasePadX;
+        private int _minW = BaseMinW, _maxW = BaseMaxW;
 
         private readonly Plugin _plugin;
         private readonly Settings _s;
@@ -145,19 +152,34 @@ namespace MusicBeePlugin
 
         private void LayoutCard()
         {
-            _mainRowH = (int)Math.Ceiling(_mainFont.GetHeight(96f));
-            _subRowH = (int)Math.Ceiling(_subFont.GetHeight(96f));
+            if (_g == null) EnsureCanvas(_w, _h);      // need a graphics to read its DPI
+            _k = _g.DpiY / 96f;
+            _padX = BasePadX * _k;
+            _padTop = BasePadTop * _k;
+            _padBottom = BasePadBottom * _k;
+            _headerH = BaseHeaderH * _k;
+            _gapHeader = BaseGapHeader * _k;
+            _gapMain = BaseGapMain * _k;
+            _gapNext = BaseGapNext * _k;
+            _progressH = Math.Max(2f, BaseProgressH * _k);
+            _minW = (int)Math.Round(BaseMinW * _k);
+            _maxW = (int)Math.Round(BaseMaxW * _k);
+            _maxContentW = _maxW - 2f * _padX;
 
-            int y = PadTop;
-            _headerTop = y;
-            if (_s.ShowHeader) y += HeaderH + GapHeader;
-            _mainTop = y;
-            y += _mainRowH + GapMain;
-            _nextTop = y;
+            // Row heights must use the same DPI as the glyph em in MakeShape (font.SizeInPoints * _g.DpiY / 72).
+            _mainRowH = (int)Math.Ceiling(_mainFont.GetHeight(_g.DpiY));
+            _subRowH = (int)Math.Ceiling(_subFont.GetHeight(_g.DpiY));
+
+            float y = _padTop;
+            _headerTop = (int)Math.Round(y);
+            if (_s.ShowHeader) y += _headerH + _gapHeader;
+            _mainTop = (int)Math.Round(y);
+            y += _mainRowH + _gapMain;
+            _nextTop = (int)Math.Round(y);
             if (_s.ShowNext) y += _subRowH;
-            _progressTop = y + GapNext;
-            if (_s.ShowProgress) y = _progressTop + ProgressH;
-            _h = y + PadBottom;
+            _progressTop = (int)Math.Round(y + _gapNext);
+            if (_s.ShowProgress) y = _progressTop + _progressH;
+            _h = (int)Math.Ceiling(y + _padBottom);
 
             EnsureCanvas(_w, _h);
             if (Width != _w || Height != _h) Size = new Size(_w, _h);
@@ -170,7 +192,7 @@ namespace MusicBeePlugin
                 !IsOnAnyScreen(_s.PosX, _s.PosY))
             {
                 _s.PosX = wa.Left + (wa.Width - _w) / 2;
-                _s.PosY = wa.Bottom - _h - 96;
+                _s.PosY = wa.Bottom - _h - (int)Math.Round(96 * _k);
             }
             Location = new Point(_s.PosX, _s.PosY);
             ClampToScreen();
@@ -454,9 +476,9 @@ namespace MusicBeePlugin
 
                     ReleaseShape(ref _mainShape);
                     ReleaseShape(ref _nextShape);
-                    _mainShape = MakeShape(_curText, _mainFont, MaxContentW);
+                    _mainShape = MakeShape(_curText, _mainFont, _maxContentW);
                     if (!string.IsNullOrEmpty(_nextText))
-                        _nextShape = MakeShape(_nextText, _subFont, MaxContentW);
+                        _nextShape = MakeShape(_nextText, _subFont, _maxContentW);
                 }
                 _progress = p;
             }
@@ -470,7 +492,7 @@ namespace MusicBeePlugin
                     _lineAnimStart = now;
                     ReleaseShape(ref _mainShape);
                     ReleaseShape(ref _nextShape);
-                    _mainShape = MakeShape(_curText, _mainFont, MaxContentW);
+                    _mainShape = MakeShape(_curText, _mainFont, _maxContentW);
                 }
             }
 
@@ -480,7 +502,7 @@ namespace MusicBeePlugin
                 else if (_headerShape == null || _headerShape.Text != _titleLine)
                 {
                     ReleaseShape(ref _headerShape);
-                    _headerShape = MakeShape(_titleLine, _smallFont, MaxContentW - 26);
+                    _headerShape = MakeShape(_titleLine, _smallFont, _maxContentW - 26f * _k);
                 }
             }
 
@@ -542,13 +564,13 @@ namespace MusicBeePlugin
             }
             if (_s.ShowHeader && !string.IsNullOrEmpty(_titleLine))
             {
-                var w = _g.MeasureString(_titleLine, _smallFont, 10000, fmt).Width + 26f;
+                var w = _g.MeasureString(_titleLine, _smallFont, 10000, fmt).Width + 26f * _k;
                 if (w > max) max = w;
             }
-            if (max > MaxContentW) max = MaxContentW;
-            int w2 = (int)Math.Ceiling(max) + 2 * PadX + 4;
-            if (w2 < MinW) w2 = MinW;
-            if (w2 > MaxW) w2 = MaxW;
+            if (max > _maxContentW) max = _maxContentW;
+            int w2 = (int)Math.Ceiling(max + 2 * _padX + 4 * _k);
+            if (w2 < _minW) w2 = _minW;
+            if (w2 > _maxW) w2 = _maxW;
             return w2;
         }
 
@@ -561,8 +583,8 @@ namespace MusicBeePlugin
         private void UpdateWidth()
         {
             int want = _songWidth;
-            if (want < MinW) want = MinW;
-            if (want > MaxW) want = MaxW;
+            if (want < _minW) want = _minW;
+            if (want > _maxW) want = _maxW;
             if (want == _w) { _widthSeeded = true; return; }
             int centerX = Left + _w / 2;
             _w = want;
@@ -615,7 +637,8 @@ namespace MusicBeePlugin
             var th = Theme.Get(_s.Theme);
             float cardAlpha = Math.Max(0, Math.Min(100, _s.CardOpacity)) / 100f;
 
-            using (var card = RoundRect(0.7f, 0.7f, _w - 1.4f, _h - 1.4f, Theme.CardRadius))
+            float margin = 0.7f * _k;
+            using (var card = RoundRect(margin, margin, _w - 2 * margin, _h - 2 * margin, Theme.CardRadius * _k))
             {
                 using (var bg = new LinearGradientBrush(new Point(0, 0), new Point(_w, _h),
                            Fade(th.CardTop, cardAlpha), Fade(th.CardBottom, cardAlpha)))
@@ -656,7 +679,7 @@ namespace MusicBeePlugin
                     g.Restore(ist);
                 }
 
-                using (var pen = new Pen(Fade(th.Border, cardAlpha), 1.4f))
+                using (var pen = new Pen(Fade(th.Border, cardAlpha), 1.4f * _k))
                     g.DrawPath(pen, card);
 
                 // Optional theme ribbon: a 3px coloured strip along the top edge, clipped to the rounded card.
@@ -669,7 +692,7 @@ namespace MusicBeePlugin
                     for (int i = 0; i < n; i++)
                     {
                         using (var b = new SolidBrush(Fade(th.TopStripe[i], cardAlpha)))
-                            g.FillRectangle(b, i * segW, 0, segW + 0.6f, 3f);
+                            g.FillRectangle(b, i * segW, 0, segW + 0.6f, 3f * _k);
                     }
                     g.Restore(state);
                 }
@@ -678,7 +701,7 @@ namespace MusicBeePlugin
             if (_s.ShowHeader) DrawHeader(g, th, now);
 
             float e = Ease(now - _lineAnimStart, 170);
-            float rise = (1f - e) * 12f;
+            float rise = (1f - e) * 12f * _k;
             if (_mainShape != null) DrawMain(g, th, _mainShape, e, rise);
             if (_s.ShowNext && _nextShape != null) DrawSub(g, th, _nextShape, e, rise);
             if (_s.ShowProgress) DrawProgress(g, th, _songProgress);
@@ -731,9 +754,9 @@ namespace MusicBeePlugin
             }
         }
 
-        private static Brush BuildKaraokeBrush(RectangleF rect, Theme th, float p, float alpha)
+        private Brush BuildKaraokeBrush(RectangleF rect, Theme th, float p, float alpha)
         {
-            float feather = Math.Min(0.05f, 14f / Math.Max(1f, rect.Width));
+            float feather = Math.Min(0.05f, 14f * _k / Math.Max(1f, rect.Width));
             bool three = th.SungC.A > 0;
             Color[] colors;
             float[] pos;
@@ -778,20 +801,20 @@ namespace MusicBeePlugin
 
         private void DrawHeader(Graphics g, Theme th, long now)
         {
-            float baseY = _headerTop + 14f;
+            float baseY = _headerTop + 14f * _k;
             for (int i = 0; i < 3; i++)
             {
-                float hgt = _playing
+                float hgt = (_playing
                     ? 3.5f + 6.5f * (float)Math.Abs(Math.Sin(now / 230.0 + i * 1.83))
-                    : 4f + (i == 1 ? 2f : 0f);
-                using (var pen = new Pen(th.Equalizer, 3f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    g.DrawLine(pen, PadX + 1.5f + i * 6.5f, baseY, PadX + 1.5f + i * 6.5f, baseY - hgt);
+                    : 4f + (i == 1 ? 2f : 0f)) * _k;
+                using (var pen = new Pen(th.Equalizer, 3f * _k) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawLine(pen, _padX + 1.5f * _k + i * 6.5f * _k, baseY, _padX + 1.5f * _k + i * 6.5f * _k, baseY - hgt);
             }
 
             if (_headerShape != null)
             {
-                float dx = PadX + 24f - _headerShape.Ink.Left;
-                float dy = _headerTop + (HeaderH - _headerShape.Ink.Height) / 2f - _headerShape.Ink.Top;
+                float dx = _padX + 24f * _k - _headerShape.Ink.Left;
+                float dy = _headerTop + (_headerH - _headerShape.Ink.Height) / 2f - _headerShape.Ink.Top;
                 g.TranslateTransform(dx, dy);
                 try
                 {
@@ -807,17 +830,17 @@ namespace MusicBeePlugin
 
         private void DrawProgress(Graphics g, Theme th, float songProgress)
         {
-            float x1 = PadX, x2 = _w - PadX;
-            float y = _progressTop + ProgressH / 2f;
-            using (var track = new Pen(th.ProgressTrack, ProgressH) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            float x1 = _padX, x2 = _w - _padX;
+            float y = _progressTop + _progressH / 2f;
+            using (var track = new Pen(th.ProgressTrack, _progressH) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawLine(track, x1, y, x2, y);
 
             if (songProgress > 0.001f)
             {
                 float xe = x1 + (x2 - x1) * songProgress;
-                using (var b = new LinearGradientBrush(new PointF(x1, y - ProgressH), new PointF(x2, y + ProgressH),
+                using (var b = new LinearGradientBrush(new PointF(x1, y - _progressH), new PointF(x2, y + _progressH),
                            th.ProgressFill1, th.ProgressFill2))
-                using (var pen = new Pen(b, ProgressH) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var pen = new Pen(b, _progressH) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     g.DrawLine(pen, x1, y, Math.Max(x1 + 0.1f, xe), y);
             }
         }
