@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using PlayState = MusicBeePlugin.Plugin.PlayState;
 
@@ -29,7 +28,12 @@ namespace MusicBeePlugin
         private const int BaseGapNext = 6;
         private const int BaseProgressH = 2;
 
-        private float _k = 1f;                 // display scale: _g.DpiY / 96
+        private int _dpi = 96;
+        private float _k = 1f;
+        private Rectangle _area;
+        private bool _dragging, _displayChanged;
+        private PointF _grip;
+        private Point _dragPoint;
         private float _padX = BasePadX, _padTop = BasePadTop, _padBottom = BasePadBottom;
         private float _headerH = BaseHeaderH, _gapHeader = BaseGapHeader, _gapMain = BaseGapMain, _gapNext = BaseGapNext, _progressH = BaseProgressH;
         private float _maxContentW = BaseMaxW - 2 * BasePadX;
@@ -42,8 +46,8 @@ namespace MusicBeePlugin
 
         private Bitmap _canvas;
         private Graphics _g;
-        private int _w = 360, _h = 120;
-        private int _songWidth = 360;
+        private int _w = BaseMinW, _h;
+        private int _songWidth = BaseMinW;
         private int _headerTop, _mainTop, _nextTop, _progressTop;
         private int _mainRowH, _subRowH;
 
@@ -78,18 +82,22 @@ namespace MusicBeePlugin
         private Icon _trayIconNormal, _trayIconLock;
         private bool _posDirty;
         private bool _widthSeeded;
+        private bool _useDefaultPosition;
         private long _lastMove;
         private bool _loaded;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct RECT { public int Left, Top, Right, Bottom; }
-        private const int WM_MOVING = 0x0216;
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            // The ctor runs before the window handle exists, so clamp again here.
-            ClampToScreen();
+            var area = Screen.FromHandle(Handle).WorkingArea;
+            RefreshDisplay(Display.WindowDpi(this), area, Location);
+            if (_useDefaultPosition)
+            {
+                _useDefaultPosition = false;
+                _widthSeeded = true;
+                SetCardBounds(new Point(area.Left + (area.Width - _w) / 2,
+                                        area.Bottom - _h - Display.Pixels(96, _dpi)));
+            }
             ApplyLock();
         }
 
@@ -98,6 +106,7 @@ namespace MusicBeePlugin
             _plugin = plugin;
             _s = plugin.Settings;
 
+            AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -106,7 +115,6 @@ namespace MusicBeePlugin
             BackColor = Color.Black;
 
             RebuildFonts();
-            LayoutCard();
             PlaceInitial();
 
             _loaded = true;
@@ -141,10 +149,12 @@ namespace MusicBeePlugin
 
         private void EnsureCanvas(int w, int h)
         {
-            if (_canvas != null && _canvas.Width == w && _canvas.Height == h) return;
+            if (_canvas != null && _canvas.Width == w && _canvas.Height == h &&
+                Math.Abs(_canvas.VerticalResolution - _dpi) < 0.1f) return;
             if (_g != null) _g.Dispose();
             if (_canvas != null) _canvas.Dispose();
             _canvas = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            _canvas.SetResolution(_dpi, _dpi);
             _g = Graphics.FromImage(_canvas);
             _g.SmoothingMode = SmoothingMode.AntiAlias;
             _g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -152,8 +162,7 @@ namespace MusicBeePlugin
 
         private void LayoutCard()
         {
-            if (_g == null) EnsureCanvas(_w, _h);      // need a graphics to read its DPI
-            _k = _g.DpiY / 96f;
+            _k = _dpi / 96f;
             _padX = BasePadX * _k;
             _padTop = BasePadTop * _k;
             _padBottom = BasePadBottom * _k;
@@ -162,13 +171,12 @@ namespace MusicBeePlugin
             _gapMain = BaseGapMain * _k;
             _gapNext = BaseGapNext * _k;
             _progressH = Math.Max(2f, BaseProgressH * _k);
-            _minW = (int)Math.Round(BaseMinW * _k);
-            _maxW = (int)Math.Round(BaseMaxW * _k);
-            _maxContentW = _maxW - 2f * _padX;
+            _maxW = Math.Min(_area.Width, Display.Pixels(BaseMaxW, _dpi));
+            _minW = Math.Min(_maxW, Display.Pixels(BaseMinW, _dpi));
+            _maxContentW = Math.Max(1, _maxW - 2f * _padX);
 
-            // Row heights must use the same DPI as the glyph em in MakeShape (font.SizeInPoints * _g.DpiY / 72).
-            _mainRowH = (int)Math.Ceiling(_mainFont.GetHeight(_g.DpiY));
-            _subRowH = (int)Math.Ceiling(_subFont.GetHeight(_g.DpiY));
+            _mainRowH = (int)Math.Ceiling(_mainFont.GetHeight(_dpi));
+            _subRowH = (int)Math.Ceiling(_subFont.GetHeight(_dpi));
 
             float y = _padTop;
             _headerTop = (int)Math.Round(y);
@@ -182,65 +190,60 @@ namespace MusicBeePlugin
             _h = (int)Math.Ceiling(y + _padBottom);
 
             EnsureCanvas(_w, _h);
-            if (Width != _w || Height != _h) Size = new Size(_w, _h);
         }
 
         private void PlaceInitial()
         {
-            var wa = Screen.PrimaryScreen.WorkingArea;
-            if (_s.PosX == int.MinValue || _s.PosY == int.MinValue ||
-                !IsOnAnyScreen(_s.PosX, _s.PosY))
-            {
-                _s.PosX = wa.Left + (wa.Width - _w) / 2;
-                _s.PosY = wa.Bottom - _h - (int)Math.Round(96 * _k);
-            }
-            Location = new Point(_s.PosX, _s.PosY);
-            ClampToScreen();
+            var saved = new Point(_s.PosX, _s.PosY);
+            bool restore = saved.X != int.MinValue && saved.Y != int.MinValue &&
+                           Screen.FromPoint(saved).Bounds.Contains(saved);
+            _useDefaultPosition = !restore;
+            _area = (restore ? Screen.FromPoint(saved) : Screen.PrimaryScreen).WorkingArea;
+            LayoutCard();
+            SetCardBounds(restore ? saved : _area.Location);
             _s.PosX = Left;
             _s.PosY = Top;
         }
 
         /// <summary>Keep the card inside a screen working area: never under the taskbar, never off the left/right edges.</summary>
-        private void ClampToScreen()
+        private void SetCardBounds(Point location)
         {
-            if (!IsHandleCreated) return;
-            int w = Width, h = Height;
-            var wa = Screen.FromRectangle(new Rectangle(Left, Top, w, h)).WorkingArea;
-            int x = Left, y = Top;
-            if (x + w > wa.Right) x = wa.Right - w;
-            if (x < wa.Left) x = wa.Left;
-            if (y + h > wa.Bottom) y = wa.Bottom - h;
-            if (y < wa.Top) y = wa.Top;
-            if (x != Left || y != Top) Location = new Point(x, y);
+            var size = new Size(_w, _h);
+            var p = _dragging ? Display.DragLocation(_dragPoint, _grip, size, _area, _dpi)
+                              : Display.Constrain(location, size, _area, 0);
+            Bounds = new Rectangle(p, size);
+        }
+
+        private void RefreshDisplay(int dpi, Rectangle area, Point location)
+        {
+            if (dpi <= 0 || area.IsEmpty) return;
+            bool resize = dpi != _dpi || area.Width != _area.Width;
+            _area = area;
+            _dpi = dpi;
+            if (resize)
+            {
+                LayoutCard();
+                ClearShapes();
+                _songWidth = _w = ComputeSongWidth();
+                EnsureCanvas(_w, _h);
+            }
+            SetCardBounds(location);
         }
 
         protected override void WndProc(ref Message m)
         {
-            base.WndProc(ref m);
-            if (m.Msg == WM_MOVING && m.LParam != IntPtr.Zero)
+            if (_loaded && m.Msg == Display.DpiChanged && m.LParam != IntPtr.Zero)
             {
-                var r = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
-                int w = r.Right - r.Left, h = r.Bottom - r.Top;
-                var wa = Screen.FromRectangle(new Rectangle(r.Left, r.Top, w, h)).WorkingArea;
-                bool moved = false;
-                if (r.Right > wa.Right) { r.Left = wa.Right - w; r.Right = wa.Right; moved = true; }
-                if (r.Left < wa.Left) { r.Left = wa.Left; r.Right = wa.Left + w; moved = true; }
-                if (r.Bottom > wa.Bottom) { r.Top = wa.Bottom - h; r.Bottom = wa.Bottom; moved = true; }
-                if (r.Top < wa.Top) { r.Top = wa.Top; r.Bottom = wa.Top + h; moved = true; }
-                if (moved)
-                {
-                    Marshal.StructureToPtr(r, m.LParam, false);
-                    m.Result = (IntPtr)1; // accept the clamped rectangle
-                }
+                var r = Display.SuggestedBounds(m.LParam);
+                var screen = _dragging ? Screen.FromPoint(_dragPoint) : Screen.FromRectangle(r);
+                RefreshDisplay(m.WParam.ToInt32() & 0xffff, screen.WorkingArea, r.Location);
+                m.Result = IntPtr.Zero;
+                return;
             }
-        }
-
-        private bool IsOnAnyScreen(int x, int y)
-        {
-            var r = new Rectangle(x, y, _w, _h);
-            foreach (var sc in Screen.AllScreens)
-                if (sc.WorkingArea.IntersectsWith(r)) return true;
-            return false;
+            // Re-query after Windows updates the monitor list / work areas.
+            const int WM_DISPLAYCHANGE = 0x007E, WM_SETTINGCHANGE = 0x001A;
+            if (m.Msg == WM_DISPLAYCHANGE || m.Msg == WM_SETTINGCHANGE) _displayChanged = true;
+            base.WndProc(ref m);
         }
 
         private void ApplyLock()
@@ -258,7 +261,7 @@ namespace MusicBeePlugin
         private Shape MakeShape(string text, Font font, float maxWidth)
         {
             if (string.IsNullOrEmpty(text)) return null;
-            float em = font.SizeInPoints * _g.DpiY / 72f;
+            float em = font.SizeInPoints * _dpi / 72f;
             for (int i = 0; i < 4; i++)
             {
                 var path = new GraphicsPath(FillMode.Winding);
@@ -284,14 +287,19 @@ namespace MusicBeePlugin
         {
             RebuildFonts();
             LayoutCard();
+            ClearShapes();
+            _songWidth = ComputeSongWidth();
+            UpdateWidth();
+            SetCardBounds(Location);
+            ApplyLock();
+        }
+
+        private void ClearShapes()
+        {
             _lastIdx = -1;
             ReleaseShape(ref _mainShape);
             ReleaseShape(ref _nextShape);
             ReleaseShape(ref _headerShape);
-            _songWidth = ComputeSongWidth();
-            UpdateWidth();
-            ClampToScreen();
-            ApplyLock();
         }
 
         private static void ReleaseShape(ref Shape s)
@@ -401,17 +409,68 @@ namespace MusicBeePlugin
             }
         }
 
+        private bool _settingsOpen;
+        private volatile SettingsForm _editor;
+        private volatile bool _closing;
+
+        private static void PostTo(Control control, Action action)
+        {
+            if (control == null || !control.IsHandleCreated) return;
+            try { control.BeginInvoke(action); }
+            catch (InvalidOperationException) { } // Closed between the check and the post.
+        }
+
         public void OpenSettingsDialog()
         {
-            using (var f = new SettingsForm(_s))
+            if (InvokeRequired) { PostTo(this, OpenSettingsDialog); return; }
+            if (_closing) return;
+            if (_settingsOpen)
             {
-                var res = Visible ? f.ShowDialog(this) : f.ShowDialog();
-                if (res == DialogResult.OK)
-                {
-                    ApplySettings();
-                    _plugin.SaveSettings();
-                }
+                var current = _editor;
+                if (current != null) PostTo(current, current.Activate);
+                return;
             }
+
+            // A modal loop on MusicBee's UI thread can intercept input intended for
+            // the editor. Give it its own STA and avoid cross-thread window ownership.
+            var before = _s.Copy();
+            var draft = before.Copy();
+            var thread = new System.Threading.Thread(() =>
+            {
+                bool accepted = false;
+                try
+                {
+                    using (new DpiScope())
+                    using (var dialog = new SettingsForm(draft))
+                    {
+                        _editor = dialog;
+                        dialog.Shown += (sender, args) =>
+                        {
+                            if (_closing) dialog.Close();
+                            else dialog.Activate();
+                        };
+                        if (!_closing) accepted = dialog.ShowDialog() == DialogResult.OK;
+                    }
+                }
+                catch (Exception ex) { Plugin.Log("Settings window: " + ex); }
+                finally
+                {
+                    _editor = null;
+                    PostTo(this, () =>
+                    {
+                        _settingsOpen = false;
+                        if (_closing || !accepted) return;
+                        _s.ApplyEdits(before, draft);
+                        ApplySettings();
+                        _plugin.SaveSettings();
+                    });
+                }
+            });
+            thread.IsBackground = true;
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            _settingsOpen = true;
+            try { thread.Start(); }
+            catch { _settingsOpen = false; throw; }
         }
 
         // ------------------------------------------------------------------ timer
@@ -434,6 +493,11 @@ namespace MusicBeePlugin
         private void TickCore()
         {
             if (!IsHandleCreated) return;
+            if (_displayChanged)
+            {
+                _displayChanged = false;
+                RefreshDisplay(Display.WindowDpi(this), Screen.FromHandle(Handle).WorkingArea, Location);
+            }
             SyncTray();
             long now = _clock.ElapsedMilliseconds;
             var api = _plugin.Api;
@@ -526,11 +590,8 @@ namespace MusicBeePlugin
             string title = SafeTag(Plugin.MetaDataType.TrackTitle);
             string artist = SafeTag(Plugin.MetaDataType.Artist);
             _titleLine = string.IsNullOrEmpty(artist) ? title : artist + " · " + title;
-            _lastIdx = -1;
             _curText = "";
-            ReleaseShape(ref _mainShape);
-            ReleaseShape(ref _nextShape);
-            ReleaseShape(ref _headerShape);
+            ClearShapes();
             _songWidth = ComputeSongWidth();
         }
 
@@ -586,14 +647,14 @@ namespace MusicBeePlugin
             if (want < _minW) want = _minW;
             if (want > _maxW) want = _maxW;
             if (want == _w) { _widthSeeded = true; return; }
-            int centerX = Left + _w / 2;
+            int x = Left;
+            // Keep an edge snapped when a shorter song replaces a longer one.
+            if (_widthSeeded && Left != _area.Left)
+                x = Right == _area.Right ? _area.Right - want : Left + _w / 2 - want / 2;
             _w = want;
             EnsureCanvas(_w, _h);
-            if (Width != _w || Height != _h) Size = new Size(_w, _h);
-            // 第一次定宽（启动后歌词加载完）沿用已保存的位置；之后换曲、改字号才以中心为轴伸缩。
-            if (_widthSeeded) Left = centerX - _w / 2;
+            SetCardBounds(new Point(x, Top));
             _widthSeeded = true;
-            ClampToScreen();
         }
 
         // ------------------------------------------------------------------ painting
@@ -863,14 +924,43 @@ namespace MusicBeePlugin
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left && !_s.Locked)
             {
-                Native.ReleaseCapture();
-                Native.SendMessage(Handle, 0xA1, (IntPtr)0x2, IntPtr.Zero);
+                _grip = new PointF((float)e.X / Width, (float)e.Y / Height);
+                _dragPoint = Cursor.Position;
+                _dragging = true;
+                Capture = true;
             }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!_dragging || !Capture || _s.Locked) return;
+            DragTo(Cursor.Position);
+        }
+
+        private void DragTo(Point cursor)
+        {
+            // Use the pointer, not the clamped window: even a shared edge can be crossed.
+            _dragPoint = cursor;
+            var area = Screen.FromPoint(cursor).WorkingArea;
+            if (area != _area) RefreshDisplay(_dpi, area, Location);
+            else SetCardBounds(Location);
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            if (!Capture) _dragging = false;
+            base.OnMouseCaptureChanged(e);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                _dragging = false;
+                Capture = false;
+            }
             if (e.Button == MouseButtons.Right) ShowMenu(e.Location);
         }
 
@@ -964,12 +1054,16 @@ namespace MusicBeePlugin
         {
             if (disposing)
             {
+                _closing = true;
+                var editor = _editor;
+                if (editor != null) PostTo(editor, editor.Close);
                 _timer.Stop();
                 _timer.Dispose();
                 if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
                 if (_trayMenu != null) { _trayMenu.Dispose(); _trayMenu = null; }
                 if (_trayIconNormal != null) { _trayIconNormal.Dispose(); _trayIconNormal = null; }
                 if (_trayIconLock != null) { _trayIconLock.Dispose(); _trayIconLock = null; }
+                ClearShapes();
                 if (_g != null) _g.Dispose();
                 if (_canvas != null) _canvas.Dispose();
             }

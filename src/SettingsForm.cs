@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -19,18 +20,24 @@ namespace MusicBeePlugin
         private readonly CheckBox _showProgress = new CheckBox();
         private readonly CheckBox _hidePause = new CheckBox();
         private readonly CheckBox _hideStop = new CheckBox();
+        private readonly Dictionary<Control, Rectangle> _layout = new Dictionary<Control, Rectangle>();
+        private readonly Dictionary<int, Font> _fonts = new Dictionary<int, Font>();
+        private bool _layingOut;
 
         public SettingsForm(Settings s)
         {
             _s = s;
             Text = "Lume Lyrics 设置";
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
             MaximizeBox = false;
             MinimizeBox = false;
-            ShowInTaskbar = false;
+            ShowInTaskbar = true;
+            TopMost = true;
             ClientSize = new Size(430, 474);
-            Font = new Font("Microsoft YaHei UI", 9.5f);
+            _opacity.AutoSize = _cardOpacity.AutoSize = false;
+            _opacity.Height = _cardOpacity.Height = 44;
             BackColor = Color.FromArgb(250, 250, 252);
 
             int y = 20;
@@ -75,6 +82,13 @@ namespace MusicBeePlugin
             AcceptButton = ok;
             CancelButton = cancel;
 
+            // Capture design coordinates once. Never rescale already rounded coordinates.
+            foreach (Control control in Controls)
+            {
+                if (control is Button) control.Height = 30;
+                _layout.Add(control, control.Bounds);
+            }
+
             FormClosing += (a, b) =>
             {
                 if (DialogResult != DialogResult.OK) return;
@@ -89,6 +103,92 @@ namespace MusicBeePlugin
                 _s.HideOnStop = _hideStop.Checked;
                 _s.HideOnPause = _hidePause.Checked;
             };
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            var target = Owner != null ? Owner.Bounds : Screen.FromPoint(Cursor.Position).WorkingArea;
+            var area = Screen.FromRectangle(target).WorkingArea;
+            Location = Display.Constrain(new Point(target.Left + (target.Width - Width) / 2,
+                                                  target.Top + (target.Height - Height) / 2), Size, area, 0);
+            LayoutForDpi(Display.WindowDpi(this), area, target, true);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Display.DpiChanged && m.LParam != IntPtr.Zero)
+            {
+                var bounds = Display.SuggestedBounds(m.LParam);
+                LayoutForDpi(m.WParam.ToInt32() & 0xffff, Screen.FromRectangle(bounds).WorkingArea, bounds, false);
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private void LayoutForDpi(int dpi, Rectangle area, Rectangle target, bool center)
+        {
+            if (_layingOut || dpi <= 0) return;
+            _layingOut = true;
+            SuspendLayout();
+            try
+            {
+                AutoScrollPosition = Point.Empty;
+                AutoScrollMinSize = Size.Empty;
+                AutoScroll = false;
+                // Let Windows update the title bar and borders before measuring them.
+                if (!center) Bounds = target;
+                // WM_DPICHANGED and OnLoad can both request the same DPI. WinForms
+                // keeps the original Font when assigned an equal one. Keep every
+                // font alive until the controls that inherit it have been disposed.
+                Font font;
+                if (!_fonts.TryGetValue(dpi, out font))
+                {
+                    font = new Font("Microsoft YaHei UI", 9.5f * dpi / 72f, GraphicsUnit.Pixel);
+                    _fonts.Add(dpi, font);
+                }
+                Font = font;
+
+                foreach (var item in _layout)
+                {
+                    var r = item.Value;
+                    var c = item.Key;
+                    c.Location = new Point(Display.Pixels(r.X, dpi), Display.Pixels(r.Y, dpi));
+                    if (c is Label || c is CheckBox) continue; // AutoSize tracks the new font.
+                    c.Width = Display.Pixels(r.Width, dpi);
+                    if (c is Button || c is TrackBar) c.Height = Display.Pixels(r.Height, dpi);
+                }
+
+                // On short screens keep the bottom buttons accessible by scrolling.
+                var content = new Size(Display.Pixels(430, dpi), Display.Pixels(474, dpi));
+                int w = content.Width + Width - ClientSize.Width;
+                int h = content.Height + Height - ClientSize.Height;
+                if (h > area.Height || w > area.Width)
+                {
+                    AutoScrollMinSize = content;
+                    if (h > area.Height) w += Display.Pixels(20, dpi);
+                }
+                var size = new Size(Math.Min(w, area.Width), Math.Min(h, area.Height));
+                var p = center ? new Point(target.Left + (target.Width - size.Width) / 2,
+                                           target.Top + (target.Height - size.Height) / 2) : target.Location;
+                Bounds = new Rectangle(Display.Constrain(p, size, area, 0), size);
+            }
+            finally
+            {
+                _layingOut = false;
+                ResumeLayout(true);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                foreach (var font in _fonts.Values) font.Dispose();
+                _fonts.Clear();
+            }
         }
 
         private void AddLabel(string text, int y)
