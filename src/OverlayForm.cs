@@ -409,68 +409,25 @@ namespace MusicBeePlugin
             }
         }
 
-        private bool _settingsOpen;
-        private volatile SettingsForm _editor;
-        private volatile bool _closing;
-
-        private static void PostTo(Control control, Action action)
-        {
-            if (control == null || !control.IsHandleCreated) return;
-            try { control.BeginInvoke(action); }
-            catch (InvalidOperationException) { } // Closed between the check and the post.
-        }
-
         public void OpenSettingsDialog()
         {
-            if (InvokeRequired) { PostTo(this, OpenSettingsDialog); return; }
-            if (_closing) return;
-            if (_settingsOpen)
+            if (InvokeRequired)
             {
-                var current = _editor;
-                if (current != null) PostTo(current, current.Activate);
+                try { BeginInvoke((Action)OpenSettingsDialog); } catch { }
                 return;
             }
-
-            // A modal loop on MusicBee's UI thread can intercept input intended for
-            // the editor. Give it its own STA and avoid cross-thread window ownership.
-            var before = _s.Copy();
-            var draft = before.Copy();
-            var thread = new System.Threading.Thread(() =>
+            // 设置窗口留在 MusicBee 的 UI 线程（ShowDialog 带 owner）。
+            // 曾把窗口放到单独的 STA 线程，关闭时 WmImeKillFocus → ImmSetOpenStatus 会撞上
+            // 第三方 TSF（手心输入法 PalmInputTSF.dll）直接崩进程，所以不能再单开线程。
+            using (var f = new SettingsForm(_s))
             {
-                bool accepted = false;
-                try
+                var res = Visible ? f.ShowDialog(this) : f.ShowDialog();
+                if (res == DialogResult.OK)
                 {
-                    using (new DpiScope())
-                    using (var dialog = new SettingsForm(draft))
-                    {
-                        _editor = dialog;
-                        dialog.Shown += (sender, args) =>
-                        {
-                            if (_closing) dialog.Close();
-                            else dialog.Activate();
-                        };
-                        if (!_closing) accepted = dialog.ShowDialog() == DialogResult.OK;
-                    }
+                    ApplySettings();
+                    _plugin.SaveSettings();
                 }
-                catch (Exception ex) { Plugin.Log("Settings window: " + ex); }
-                finally
-                {
-                    _editor = null;
-                    PostTo(this, () =>
-                    {
-                        _settingsOpen = false;
-                        if (_closing || !accepted) return;
-                        _s.ApplyEdits(before, draft);
-                        ApplySettings();
-                        _plugin.SaveSettings();
-                    });
-                }
-            });
-            thread.IsBackground = true;
-            thread.SetApartmentState(System.Threading.ApartmentState.STA);
-            _settingsOpen = true;
-            try { thread.Start(); }
-            catch { _settingsOpen = false; throw; }
+            }
         }
 
         // ------------------------------------------------------------------ timer
@@ -1054,9 +1011,6 @@ namespace MusicBeePlugin
         {
             if (disposing)
             {
-                _closing = true;
-                var editor = _editor;
-                if (editor != null) PostTo(editor, editor.Close);
                 _timer.Stop();
                 _timer.Dispose();
                 if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }

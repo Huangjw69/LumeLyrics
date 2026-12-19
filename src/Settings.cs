@@ -24,27 +24,6 @@ namespace MusicBeePlugin
         public int PosX = int.MinValue;
         public int PosY = int.MinValue;
 
-        public Settings Copy()
-        {
-            return (Settings)MemberwiseClone();
-        }
-
-        // The overlay can move or be locked while the editor is open. Merge only
-        // fields the user changed, preserving any concurrent context-menu edits.
-        public void ApplyEdits(Settings before, Settings after)
-        {
-            if (after.Theme != before.Theme) Theme = after.Theme;
-            if (after.FontSize != before.FontSize) FontSize = after.FontSize;
-            if (after.Opacity != before.Opacity) Opacity = after.Opacity;
-            if (after.CardOpacity != before.CardOpacity) CardOpacity = after.CardOpacity;
-            if (after.Karaoke != before.Karaoke) Karaoke = after.Karaoke;
-            if (after.ShowNext != before.ShowNext) ShowNext = after.ShowNext;
-            if (after.ShowHeader != before.ShowHeader) ShowHeader = after.ShowHeader;
-            if (after.ShowProgress != before.ShowProgress) ShowProgress = after.ShowProgress;
-            if (after.HideOnPause != before.HideOnPause) HideOnPause = after.HideOnPause;
-            if (after.HideOnStop != before.HideOnStop) HideOnStop = after.HideOnStop;
-        }
-
         public static Settings Load(string path)
         {
             var s = new Settings();

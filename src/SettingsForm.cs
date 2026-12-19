@@ -33,8 +33,7 @@ namespace MusicBeePlugin
             AutoScaleMode = AutoScaleMode.None;
             MaximizeBox = false;
             MinimizeBox = false;
-            ShowInTaskbar = true;
-            TopMost = true;
+            ShowInTaskbar = false;
             ClientSize = new Size(430, 474);
             _opacity.AutoSize = _cardOpacity.AutoSize = false;
             _opacity.Height = _cardOpacity.Height = 44;
@@ -108,6 +107,10 @@ namespace MusicBeePlugin
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            // 合并 DpiScope 之后，WinForms 对“父窗体句柄建立前就已建好句柄”的子控件（ComboBox）
+            // 不再挂回父窗体，它会停在 parking window 里看不见；切一次 DropDownStyle 强制重建句柄，
+            // 让它正确挂到对话框上。
+            try { var st = _theme.DropDownStyle; _theme.DropDownStyle = ComboBoxStyle.DropDown; _theme.DropDownStyle = st; } catch { }
             var target = Owner != null ? Owner.Bounds : Screen.FromPoint(Cursor.Position).WorkingArea;
             var area = Screen.FromRectangle(target).WorkingArea;
             Location = Display.Constrain(new Point(target.Left + (target.Width - Width) / 2,
