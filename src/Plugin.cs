@@ -128,14 +128,23 @@ namespace MusicBeePlugin
             }
         }
 
+        private void ShowOverlay()
+        {
+            using (new DpiScope())
+            {
+                _form = new OverlayForm(this);
+                _form.Show();
+                if (Settings.Hidden) _form.Hide();
+            }
+        }
+
         private void Startup()
         {
             Log("Startup()");
             var host = Control.FromHandle(Api.MB_GetWindowHandle());
             if (host == null)
             {
-                _form = new OverlayForm(this);
-                _form.Show();
+                ShowOverlay();
                 return;
             }
 
@@ -144,9 +153,7 @@ namespace MusicBeePlugin
                 try
                 {
                     Log("creating OverlayForm");
-                    _form = new OverlayForm(this);
-                    _form.Show();
-                    if (Settings.Hidden) _form.Hide();
+                    ShowOverlay();
 
                     _viewItem = Api.MB_AddMenuItem("mnuView/Lume Lyrics", "显示 / 隐藏 Lume Lyrics",
                         (s, e) => { if (_form != null) _form.ToggleHidden(); });
