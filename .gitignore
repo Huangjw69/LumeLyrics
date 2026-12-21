@@ -1,4 +1,8 @@
-# build output (dist zip is committed on purpose)
+# User artwork and development output must stay out of the published tree.
+assets/
+*.conf
+dist/*.zip
+!dist/LumeLyrics-v1.5.0-beta.1.zip
 build/
 *.user
 *.suo

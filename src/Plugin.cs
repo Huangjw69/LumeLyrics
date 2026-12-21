@@ -1,6 +1,12 @@
 using System;
 using System.IO;
 using System.Windows.Forms;
+using System.Reflection;
+using System.Threading;
+
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.1")]
+[assembly: AssemblyInformationalVersion("1.5.0-beta.1")]
 
 namespace MusicBeePlugin
 {
@@ -24,7 +30,9 @@ namespace MusicBeePlugin
 
         private readonly PluginInfo _about = new PluginInfo();
         private OverlayForm _form;
-        private ToolStripItem _viewItem;
+        // A queued startup must not resurrect the overlay after Close.
+        private int _generation;
+        private volatile bool _closed;
 
         private string SettingsPath
         {
@@ -37,26 +45,26 @@ namespace MusicBeePlugin
 
         public PluginInfo Initialise(IntPtr apiInterfacePtr)
         {
-            Log("Initialise enter");
+            Interlocked.Increment(ref _generation);
+            _closed = false;
             Api = new MusicBeeApiInterface();
             Api.Initialise(apiInterfacePtr);
 
             _about.PluginInfoVersion = PluginInfoVersion;
             _about.Name = "Lume Lyrics";
-            _about.Description = "桌面歌词：圆角卡片、逐字染色、四套主题";
+            _about.Description = "桌面歌词 1.5 beta 1：七套配色、本地图片取色、歌词校时";
             _about.Author = "Huangjw69";
             _about.TargetApplication = "";
             _about.Type = PluginType.General;
             _about.VersionMajor = 1;
-            _about.VersionMinor = 3;
-            _about.Revision = 5;
+            _about.VersionMinor = 5;
+            _about.Revision = 0;
             _about.MinInterfaceVersion = MinInterfaceVersion;
             _about.MinApiRevision = MinApiRevision;
-            _about.ReceiveNotifications = ReceiveNotificationFlags.PlayerEvents;
+            _about.ReceiveNotifications = ReceiveNotificationFlags.PlayerEvents | ReceiveNotificationFlags.TagEvents;
             _about.ConfigurationPanelHeight = 0;
 
             Settings = Settings.Load(SettingsPath);
-            Log("Initialise ok, api=" + Api.ApiRevision + ", settings=" + SettingsPath);
             return _about;
         }
 
@@ -75,18 +83,18 @@ namespace MusicBeePlugin
 
         public void Close(PluginCloseReason reason)
         {
-            try
+            _closed = true;
+            Interlocked.Increment(ref _generation);
+            var form = _form;
+            _form = null;
+            if (form != null && !form.IsDisposed)
             {
-                if (_form != null)
+                try
                 {
-                    _form.Close();
-                    _form.Dispose();
-                    _form = null;
+                    if (form.InvokeRequired) form.BeginInvoke(new Action(form.Dispose));
+                    else form.Dispose();
                 }
-            }
-            catch
-            {
-                // ignore
+                catch (InvalidOperationException ex) { Log("Close: " + ex.Message); }
             }
             SaveSettings();
         }
@@ -110,9 +118,8 @@ namespace MusicBeePlugin
                 switch (type)
                 {
                     case NotificationType.PluginStartup:
-                        Application.EnableVisualStyles();
-                        Application.SetCompatibleTextRenderingDefault(false);
-                        Startup();
+                        // Process-wide WinForms defaults belong to MusicBee.
+                        if (!_closed && _form == null) Startup();
                         break;
                     case NotificationType.NowPlayingLyricsReady:
                     case NotificationType.TagsChanged:
@@ -140,7 +147,7 @@ namespace MusicBeePlugin
 
         private void Startup()
         {
-            Log("Startup()");
+            int generation = Interlocked.Increment(ref _generation);
             var host = Control.FromHandle(Api.MB_GetWindowHandle());
             if (host == null)
             {
@@ -152,16 +159,15 @@ namespace MusicBeePlugin
             {
                 try
                 {
-                    Log("creating OverlayForm");
+                    if (_closed || generation != _generation || _form != null || host.IsDisposed) return;
                     ShowOverlay();
 
-                    _viewItem = Api.MB_AddMenuItem("mnuView/Lume Lyrics", "显示 / 隐藏 Lume Lyrics",
+                    Api.MB_AddMenuItem("mnuView/Lume Lyrics", "显示 / 隐藏 Lume Lyrics",
                         (s, e) => { if (_form != null) _form.ToggleHidden(); });
                     Api.MB_AddMenuItem("mnuView/Lume Lyrics 解锁", "解除锁定：关闭鼠标穿透，恢复拖动与右键菜单（也可单击托盘图标）",
                         (s, e) => { if (_form != null) _form.SetLocked(false); });
                     Api.MB_AddMenuItem("mnuView/Lume Lyrics 锁定", "锁定位置：歌词条鼠标穿透，点击落到下面的窗口",
                         (s, e) => { if (_form != null) _form.SetLocked(true); });
-                    Log("OverlayForm shown");
                 }
                 catch (Exception ex)
                 {

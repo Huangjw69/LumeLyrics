@@ -64,8 +64,11 @@ namespace MusicBeePlugin
 
         private static int Fit(int value, int min, int max, int snap)
         {
-            if (value <= min + snap || max <= min) return min;
-            if (value >= max - snap) return max;
+            if (max <= min || value <= min) return min;
+            if (value >= max) return max;
+            long left = (long)value - min, right = (long)max - value;
+            if (left <= snap && left <= right) return min;
+            if (right <= snap) return max;
             return value;
         }
 

@@ -1,13 +1,9 @@
-using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
-using System.Reflection;
 
 namespace MusicBeePlugin
 {
     /// <summary>
     /// Colour palette + geometry for the floating lyric card.
-    /// 0 DeepSeek 蓝 · 1 Kimi 墨 · 2 三色绘恋 · 3 MyGO × Ave Mujica · 4 影之刃零 · 5 丝之歌 · 6 悲恸之海.
     /// All themes keep the same layout; only colours (and an optional thin top stripe) change.
     /// </summary>
     internal sealed class Theme
@@ -27,39 +23,13 @@ namespace MusicBeePlugin
         public Color ProgressFill2;
         public Color Equalizer;
         public Color[] TopStripe;  // optional 2-3px accent ribbon at the top edge of the card
-        public string BgResource;  // optional embedded image name used as a masked picture background
-        public float BgImageOpacity = 0.55f;
-        public int BgVeilAlpha = 150;
 
         public const int CardRadius = 26;
 
-        private static readonly Dictionary<string, Image> BgCache = new Dictionary<string, Image>();
-        private static readonly List<Stream> BgStreams = new List<Stream>();
-
-        public static Image GetBackground(Theme t)
+        public static readonly string[] Names =
         {
-            if (string.IsNullOrEmpty(t.BgResource)) return null;
-            Image img;
-            if (BgCache.TryGetValue(t.BgResource, out img)) return img;
-            try
-            {
-                using (var st = Assembly.GetExecutingAssembly().GetManifestResourceStream(t.BgResource))
-                {
-                    if (st == null) { BgCache[t.BgResource] = null; return null; }
-                    var ms = new MemoryStream();
-                    st.CopyTo(ms);
-                    ms.Position = 0;
-                    BgStreams.Add(ms);
-                    img = new Bitmap(ms);
-                }
-            }
-            catch
-            {
-                img = null;
-            }
-            BgCache[t.BgResource] = img;
-            return img;
-        }
+            "DeepSeek 蓝", "Kimi 墨", "三色绘恋", "MyGO × Ave Mujica", "影之刃零", "丝之歌", "悲恸之海"
+        };
 
         public static Theme Get(int index)
         {
@@ -77,7 +47,7 @@ namespace MusicBeePlugin
 
         public static readonly Theme DeepSeek = new Theme
         {
-            Name = "DeepSeek 蓝",
+            Name = Names[0],
             CardTop = Color.FromArgb(248, 16, 25, 46),
             CardBottom = Color.FromArgb(247, 11, 18, 36),
             Border = Color.FromArgb(78, 106, 140, 255),
@@ -94,7 +64,7 @@ namespace MusicBeePlugin
 
         public static readonly Theme Kimi = new Theme
         {
-            Name = "Kimi 墨",
+            Name = Names[1],
             CardTop = Color.FromArgb(247, 15, 15, 16),
             CardBottom = Color.FromArgb(246, 10, 10, 11),
             Border = Color.FromArgb(30, 255, 255, 255),
@@ -112,7 +82,7 @@ namespace MusicBeePlugin
         // 三色绘恋：美术班的三原色（珊瑚红 / 暖黄 / 天蓝）+ 暖调深底色纸感。
         public static readonly Theme Sansai = new Theme
         {
-            Name = "三色绘恋",
+            Name = Names[2],
             CardTop = Color.FromArgb(248, 34, 27, 34),
             CardBottom = Color.FromArgb(247, 24, 19, 26),
             Border = Color.FromArgb(70, 255, 168, 184),
@@ -132,15 +102,12 @@ namespace MusicBeePlugin
                 Color.FromArgb(255, 255, 194, 75),
                 Color.FromArgb(255, 85, 184, 242),
             },
-            BgResource = "bg_sansai.jpg",
-            BgImageOpacity = 0.55f,
-            BgVeilAlpha = 160,
         };
 
         // MyGO!!!!! × Ave Mujica：MyGO 的水色与 Ave Mujica 的臙脂，卡片左蓝右红，逐字经紫色过渡。
         public static readonly Theme MyGoMujica = new Theme
         {
-            Name = "MyGO × Ave Mujica",
+            Name = Names[3],
             CardTop = Color.FromArgb(248, 14, 22, 36),
             CardBottom = Color.FromArgb(247, 28, 14, 22),
             Border = Color.FromArgb(40, 190, 205, 235),
@@ -159,15 +126,12 @@ namespace MusicBeePlugin
                 Color.FromArgb(255, 118, 210, 240),
                 Color.FromArgb(255, 216, 74, 102),
             },
-            BgResource = "bg_mygo_mujica.jpg",
-            BgImageOpacity = 0.55f,
-            BgVeilAlpha = 160,
         };
 
         // 影之刃零：墨绿暗底，刀锋血红、斗笠赭金、霜白，封面为斗笠刀客。
         public static readonly Theme PhantomBlade = new Theme
         {
-            Name = "影之刃零",
+            Name = Names[4],
             CardTop = Color.FromArgb(249, 26, 30, 25),
             CardBottom = Color.FromArgb(248, 13, 16, 14),
             Border = Color.FromArgb(62, 208, 176, 108),
@@ -187,15 +151,12 @@ namespace MusicBeePlugin
                 Color.FromArgb(255, 228, 172, 96),
                 Color.FromArgb(255, 242, 232, 214),
             },
-            BgResource = "bg_pbz.jpg",
-            BgImageOpacity = 0.55f,
-            BgVeilAlpha = 165,
         };
 
         // 丝之歌：深绛底，绯红斗篷、焰橙、骨白面具，封面为黄蜂女。
         public static readonly Theme Silksong = new Theme
         {
-            Name = "丝之歌",
+            Name = Names[5],
             CardTop = Color.FromArgb(249, 32, 14, 20),
             CardBottom = Color.FromArgb(248, 18, 9, 12),
             Border = Color.FromArgb(58, 240, 160, 128),
@@ -215,15 +176,12 @@ namespace MusicBeePlugin
                 Color.FromArgb(255, 255, 158, 85),
                 Color.FromArgb(255, 247, 238, 220),
             },
-            BgResource = "bg_silksong.jpg",
-            BgImageOpacity = 0.55f,
-            BgVeilAlpha = 165,
         };
 
         // 悲恸之海（丝之歌 Sea of Sorrow）：深海青底，潮青、浪白、绯红，封面为黄蜂女与溅起的水花。
         public static readonly Theme SeaOfSorrow = new Theme
         {
-            Name = "悲恸之海",
+            Name = Names[6],
             CardTop = Color.FromArgb(249, 12, 34, 44),
             CardBottom = Color.FromArgb(248, 6, 18, 28),
             Border = Color.FromArgb(60, 110, 205, 220),
@@ -243,9 +201,6 @@ namespace MusicBeePlugin
                 Color.FromArgb(255, 226, 246, 244),
                 Color.FromArgb(255, 232, 70, 92),
             },
-            BgResource = "bg_seaofsorrow.jpg",
-            BgImageOpacity = 0.55f,
-            BgVeilAlpha = 165,
         };
     }
 }

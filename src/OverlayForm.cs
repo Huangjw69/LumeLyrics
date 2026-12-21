@@ -44,6 +44,12 @@ namespace MusicBeePlugin
         private readonly Timer _timer = new Timer { Interval = 15 };
         private readonly Stopwatch _clock = Stopwatch.StartNew();
 
+        private Bitmap _background;
+        private Picture _picture;
+        private bool _dirty = true;
+        private int _retryCount;
+        private long _retryAt;
+        private const int BeforeFirst = -1, UnsetLine = -2;
         private Bitmap _canvas;
         private Graphics _g;
         private int _w = BaseMinW, _h;
@@ -68,9 +74,9 @@ namespace MusicBeePlugin
         private string _titleLine = "";
         private string _curText = "", _nextText = "";
         private double _progress;
-        private int _lastIdx = -1;
+        private int _lastIdx = UnsetLine;
         private long _lineAnimStart = -10000;
-        private bool _reload = true;
+        private volatile bool _reload = true;
         private float _songProgress;
         private bool _playing;
 
@@ -114,6 +120,7 @@ namespace MusicBeePlugin
             Text = "Lume Lyrics";
             BackColor = Color.Black;
 
+            LoadPicture();
             RebuildFonts();
             PlaceInitial();
 
@@ -151,6 +158,7 @@ namespace MusicBeePlugin
         {
             if (_canvas != null && _canvas.Width == w && _canvas.Height == h &&
                 Math.Abs(_canvas.VerticalResolution - _dpi) < 0.1f) return;
+            InvalidateCard();
             if (_g != null) _g.Dispose();
             if (_canvas != null) _canvas.Dispose();
             _canvas = new Bitmap(w, h, PixelFormat.Format32bppArgb);
@@ -252,7 +260,6 @@ namespace MusicBeePlugin
             // 解锁走锁定期间出现的托盘图标（单击或右键“解锁位置”），或 MusicBee 菜单 View → Lume Lyrics 解锁。
             if (!IsHandleCreated) return;
             Native.SetClickThrough(Handle, _s.Locked);
-            Plugin.Log("ApplyLock locked=" + _s.Locked + " ex=0x" + Native.GetExStyle(Handle).ToString("X"));
             SyncTray();
         }
 
@@ -265,8 +272,11 @@ namespace MusicBeePlugin
             for (int i = 0; i < 4; i++)
             {
                 var path = new GraphicsPath(FillMode.Winding);
-                path.AddString(text, font.FontFamily, (int)font.Style, em,
-                    new RectangleF(0, 0, 4000, 1200), StringFormat.GenericTypographic);
+                using (var format = StringFormat.GenericTypographic)
+                {
+                    format.FormatFlags |= StringFormatFlags.NoWrap;
+                    path.AddString(text, font.FontFamily, (int)font.Style, em, PointF.Empty, format);
+                }
                 var b = path.GetBounds();
                 if (b.Width <= maxWidth || i == 3)
                     return new Shape { Text = text, Path = path, Ink = b };
@@ -283,6 +293,26 @@ namespace MusicBeePlugin
             _reload = true;
         }
 
+        private Theme CurrentTheme
+        {
+            get { return _picture != null && _s.AutoColor ? _picture.Palette : Theme.Get(_s.Theme); }
+        }
+
+        private void InvalidateCard()
+        {
+            if (_background != null) { _background.Dispose(); _background = null; }
+            _dirty = true;
+        }
+
+        private void LoadPicture()
+        {
+            InvalidateCard();
+            if (_picture != null) { _picture.Dispose(); _picture = null; }
+            if (string.IsNullOrWhiteSpace(_s.PicturePath)) return;
+            try { _picture = Picture.Load(_s.PicturePath); }
+            catch (Exception e) { Plugin.Log("Picture unavailable: " + e.GetType().Name); }
+        }
+
         public void ApplySettings()
         {
             RebuildFonts();
@@ -296,7 +326,8 @@ namespace MusicBeePlugin
 
         private void ClearShapes()
         {
-            _lastIdx = -1;
+            _dirty = true;
+            _lastIdx = UnsetLine;
             ReleaseShape(ref _mainShape);
             ReleaseShape(ref _nextShape);
             ReleaseShape(ref _headerShape);
@@ -317,7 +348,9 @@ namespace MusicBeePlugin
         {
             _s.Hidden = hidden;
             _plugin.SaveSettings();
-            if (!hidden) Show();
+            _dirty = true;
+            if (hidden) Hide();
+            else _timer.Interval = 15;
             SyncTray();
         }
 
@@ -330,8 +363,8 @@ namespace MusicBeePlugin
             if (want && _tray == null) EnsureTray();
             if (_tray == null) return;
 
-            if (_trayUnlock != null && _trayUnlock.Visible != locked) _trayUnlock.Visible = locked;
-            if (_trayShow != null && _trayShow.Visible != hidden) _trayShow.Visible = hidden;
+            if (_trayUnlock != null) _trayUnlock.Available = locked;
+            if (_trayShow != null) _trayShow.Available = hidden;
             string tip = hidden
                 ? "Lume Lyrics · 歌词已隐藏（单击显示）"
                 : "Lume Lyrics · 已锁定，鼠标穿透（单击解锁）";
@@ -388,7 +421,9 @@ namespace MusicBeePlugin
                     using (var w = new SolidBrush(Color.White))
                         g.FillEllipse(w, 5.5f, 5.5f, 5f, 5f);
                 }
-                return Icon.FromHandle(bmp.GetHicon());
+                var handle = bmp.GetHicon();
+                try { using (var icon = Icon.FromHandle(handle)) return (Icon)icon.Clone(); }
+                finally { Native.DestroyIcon(handle); }
             }
         }
 
@@ -424,6 +459,7 @@ namespace MusicBeePlugin
                 var res = Visible ? f.ShowDialog(this) : f.ShowDialog();
                 if (res == DialogResult.OK)
                 {
+                    LoadPicture();
                     ApplySettings();
                     _plugin.SaveSettings();
                 }
@@ -455,44 +491,71 @@ namespace MusicBeePlugin
                 _displayChanged = false;
                 RefreshDisplay(Display.WindowDpi(this), Screen.FromHandle(Handle).WorkingArea, Location);
             }
-            SyncTray();
             long now = _clock.ElapsedMilliseconds;
+            if (_posDirty && now - _lastMove > 700)
+            {
+                _posDirty = false;
+                _plugin.SaveSettings();
+            }
+            if (_s.Hidden)
+            {
+                if (Visible) Hide();
+                _timer.Interval = 250;
+                return;
+            }
             var api = _plugin.Api;
 
             PlayState ps = PlayState.Stopped;
             try { ps = api.Player_GetPlayState(); } catch { }
-            _playing = ps == PlayState.Playing;
-
-            bool shouldHide = _s.Hidden
-                              || (ps == PlayState.Stopped && _s.HideOnStop)
-                              || (ps == PlayState.Paused && _s.HideOnPause);
-            if (shouldHide)
+            bool playing = ps == PlayState.Playing;
+            if (playing != _playing) _dirty = true;
+            _playing = playing;
+            if ((ps == PlayState.Stopped && _s.HideOnStop) || (ps == PlayState.Paused && _s.HideOnPause))
             {
                 if (Visible) Hide();
+                _timer.Interval = 200;
                 return;
             }
-            if (!Visible) Show();
+            if (!Visible) { Show(); _dirty = true; }
+            UpdateFrame(now);
+        }
 
-            string url = "";
+        // Kept separate from window visibility so the same playback path can run offscreen.
+        private void UpdateFrame(long now)
+        {
+            var api = _plugin.Api;
+            string url = _url;
             try { url = api.NowPlaying_GetFileUrl() ?? ""; } catch { }
-            if (_reload || url != _url) Reload(url, now);
+            if (_reload || url != _url)
+            {
+                _retryCount = 0;
+                Reload(url, now);
+            }
+            else if (_retryAt != 0 && now >= _retryAt) Reload(url, now);
 
             int pos = 0, dur = 0;
             try { pos = api.Player_GetPosition(); dur = api.NowPlaying_GetDuration(); } catch { }
-            _songProgress = dur > 0 ? Math.Max(0f, Math.Min(1f, (float)pos / dur)) : 0f;
+            float fraction = dur > 0 ? Math.Max(0f, Math.Min(1f, (float)pos / dur)) : 0f;
+            if (_s.ShowProgress && fraction != _songProgress) _dirty = true;
+            _songProgress = fraction;
 
             if (_doc != null)
             {
                 double p;
-                int idx = _doc.Locate(pos, out p);
+                int idx = _doc.Locate((double)pos + _s.LyricsOffsetMs, out p);
                 if (idx != _lastIdx)
                 {
+                    _dirty = true;
                     _lastIdx = idx;
                     _lineAnimStart = now;
-                    var en = _doc.Entries[idx];
-                    _curText = en.Text ?? "";
-                    if (!string.IsNullOrEmpty(en.Trans)) _nextText = en.Trans;
-                    else if (_s.ShowNext && idx + 1 < _doc.Entries.Count) _nextText = _doc.Entries[idx + 1].Text;
+                    bool intro = idx == BeforeFirst;
+                    var en = _doc.Entries[intro ? 0 : idx];
+                    _curText = intro && !string.IsNullOrEmpty(_titleLine) ? _titleLine :
+                        (en.Text.Length == 0 ? "♪" : en.Text);
+                    if (!_s.ShowNext) _nextText = "";
+                    else if (intro) _nextText = _curText != en.Text ? en.Text : "";
+                    else if (!string.IsNullOrEmpty(en.Trans)) _nextText = en.Trans;
+                    else if (idx + 1 < _doc.Entries.Count) _nextText = _doc.Entries[idx + 1].Text;
                     else _nextText = "";
 
                     ReleaseShape(ref _mainShape);
@@ -501,12 +564,16 @@ namespace MusicBeePlugin
                     if (!string.IsNullOrEmpty(_nextText))
                         _nextShape = MakeShape(_nextText, _subFont, _maxContentW);
                 }
+                if (idx >= 0 && _doc.Entries[idx].Text.Length == 0) p = 1;
+                if (_s.Karaoke && p != _progress) _dirty = true;
                 _progress = p;
             }
             else
             {
-                if (_curText != _titleLine || _mainShape == null)
+                if (_curText != _titleLine || _lastIdx == UnsetLine)
                 {
+                    _lastIdx = BeforeFirst;
+                    _dirty = true;
                     _curText = _titleLine;
                     _nextText = "";
                     _progress = 0;
@@ -517,7 +584,7 @@ namespace MusicBeePlugin
                 }
             }
 
-            if (_s.ShowHeader)
+            if (ShowTitleHeader)
             {
                 if (string.IsNullOrEmpty(_titleLine)) ReleaseShape(ref _headerShape);
                 else if (_headerShape == null || _headerShape.Text != _titleLine)
@@ -528,21 +595,32 @@ namespace MusicBeePlugin
             }
 
             UpdateWidth();
-            Render(now);
-
-            if (_posDirty && now - _lastMove > 700)
+            bool animating = now - _lineAnimStart < 170;
+            _timer.Interval = _playing || animating ? 15 : 150;
+            if (_dirty || animating || (_playing && ShowTitleHeader))
             {
-                _posDirty = false;
-                _plugin.SaveSettings();
+                // Keep one final frame after the animation reaches 100%.
+                bool painted = Render(now);
+                _dirty = animating || !painted;
             }
         }
+
+        private bool ShowTitleHeader { get { return _s.ShowHeader && _lastIdx >= 0; } }
 
         private void Reload(string url, long now)
         {
             _reload = false;
+            _retryAt = 0;
+            LyricsDoc doc = null;
+            try { doc = LyricsDoc.Parse(_plugin.Api.NowPlaying_GetLyrics()); }
+            catch (Exception ex)
+            {
+                if (_retryCount < 3) _retryAt = now + (500 << _retryCount++);
+                else Plugin.Log("Lyrics unavailable: " + ex.GetType().Name);
+                if (url == _url && _doc != null) return;
+            }
             _url = url ?? "";
-            _doc = null;
-            try { _doc = LyricsDoc.Parse(_plugin.Api.NowPlaying_GetLyrics()); } catch { }
+            _doc = doc;
 
             string title = SafeTag(Plugin.MetaDataType.TrackTitle);
             string artist = SafeTag(Plugin.MetaDataType.Artist);
@@ -557,33 +635,33 @@ namespace MusicBeePlugin
         private int ComputeSongWidth()
         {
             float max = 0f;
-            var fmt = StringFormat.GenericTypographic;
-            if (_doc != null)
+            using (var fmt = StringFormat.GenericTypographic)
             {
-                foreach (var e in _doc.Entries)
+                if (_doc != null)
                 {
-                    if (!string.IsNullOrEmpty(e.Text))
+                    foreach (var e in _doc.Entries)
                     {
-                        var wMain = _g.MeasureString(e.Text, _mainFont, 10000, fmt).Width;
-                        var wSub = _g.MeasureString(e.Text, _subFont, 10000, fmt).Width;
-                        if (wMain > max) max = wMain;
-                        if (wSub > max) max = wSub;
-                    }
-                    if (!string.IsNullOrEmpty(e.Trans))
-                    {
-                        var w = _g.MeasureString(e.Trans, _subFont, 10000, fmt).Width;
-                        if (w > max) max = w;
+                        if (!string.IsNullOrEmpty(e.Text))
+                        {
+                            var wMain = _g.MeasureString(e.Text, _mainFont, 10000, fmt).Width;
+                            if (wMain > max) max = wMain;
+                        }
+                        if (_s.ShowNext && !string.IsNullOrEmpty(e.Trans))
+                        {
+                            var w = _g.MeasureString(e.Trans, _subFont, 10000, fmt).Width;
+                            if (w > max) max = w;
+                        }
                     }
                 }
-            }
-            else if (!string.IsNullOrEmpty(_titleLine))
-            {
-                max = _g.MeasureString(_titleLine, _mainFont, 10000, fmt).Width;
-            }
-            if (_s.ShowHeader && !string.IsNullOrEmpty(_titleLine))
-            {
-                var w = _g.MeasureString(_titleLine, _smallFont, 10000, fmt).Width + 26f * _k;
-                if (w > max) max = w;
+                if (!string.IsNullOrEmpty(_titleLine) && (_doc == null || _doc.Entries[0].Time > _s.LyricsOffsetMs))
+                {
+                    max = Math.Max(max, _g.MeasureString(_titleLine, _mainFont, 10000, fmt).Width);
+                }
+                if (_s.ShowHeader && !string.IsNullOrEmpty(_titleLine))
+                {
+                    var w = _g.MeasureString(_titleLine, _smallFont, 10000, fmt).Width + 26f * _k;
+                    if (w > max) max = w;
+                }
             }
             if (max > _maxContentW) max = _maxContentW;
             int w2 = (int)Math.Ceiling(max + 2 * _padX + 4 * _k);
@@ -631,92 +709,19 @@ namespace MusicBeePlugin
             return Color.FromArgb(Math.Max(0, Math.Min(255, alpha)), c.R, c.G, c.B);
         }
 
-        private static GraphicsPath RoundRect(float x, float y, float w, float h, float r)
-        {
-            var p = new GraphicsPath();
-            float d = r * 2f;
-            p.AddArc(x, y, d, d, 180, 90);
-            p.AddArc(x + w - d, y, d, d, 270, 90);
-            p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-            p.AddArc(x, y + h - d, d, d, 90, 90);
-            p.CloseFigure();
-            return p;
-        }
-
-        private void Render(long now)
+        private bool Render(long now)
         {
             var g = _g;
-            if (g == null || _canvas == null) return;
-
+            if (g == null || _canvas == null) return false;
             g.ResetTransform();
             g.ResetClip();
             g.Clear(Color.Transparent);
-
-            var th = Theme.Get(_s.Theme);
-            float cardAlpha = Math.Max(0, Math.Min(100, _s.CardOpacity)) / 100f;
-
-            float margin = 0.7f * _k;
-            using (var card = RoundRect(margin, margin, _w - 2 * margin, _h - 2 * margin, Theme.CardRadius * _k))
-            {
-                using (var bg = new LinearGradientBrush(new Point(0, 0), new Point(_w, _h),
-                           Fade(th.CardTop, cardAlpha), Fade(th.CardBottom, cardAlpha)))
-                    g.FillPath(bg, card);
-
-                // Optional picture background: an embedded themed image, clipped to the rounded card,
-                // dimmed and veiled so the lyrics stay readable on top.
-                var bgImg = Theme.GetBackground(th);
-                if (bgImg != null)
-                {
-                    var ist = g.Save();
-                    g.SetClip(card, CombineMode.Intersect);
-                    float cardAspect = (float)_w / _h;
-                    float imgAspect = (float)bgImg.Width / bgImg.Height;
-                    RectangleF srcRect;
-                    if (imgAspect > cardAspect)
-                    {
-                        float sw = bgImg.Height * cardAspect;
-                        srcRect = new RectangleF((bgImg.Width - sw) / 2f, 0, sw, bgImg.Height);
-                    }
-                    else
-                    {
-                        float sh = bgImg.Width / cardAspect;
-                        srcRect = new RectangleF(0, (bgImg.Height - sh) / 2f, bgImg.Width, sh);
-                    }
-                    using (var ia = new ImageAttributes())
-                    {
-                        var cm = new ColorMatrix();
-                        cm.Matrix33 = Math.Max(0f, Math.Min(1f, th.BgImageOpacity * cardAlpha));
-                        ia.SetColorMatrix(cm);
-                        g.DrawImage(bgImg, new Rectangle(0, 0, _w, _h), srcRect.X, srcRect.Y, srcRect.Width, srcRect.Height, GraphicsUnit.Pixel, ia);
-                    }
-                    int va = (int)Math.Round(th.BgVeilAlpha * cardAlpha);
-                    using (var veil = new LinearGradientBrush(new Point(0, 0), new Point(_w, _h),
-                               Color.FromArgb(va, th.CardTop.R, th.CardTop.G, th.CardTop.B),
-                               Color.FromArgb(va, th.CardBottom.R, th.CardBottom.G, th.CardBottom.B)))
-                        g.FillRectangle(veil, 0, 0, _w, _h);
-                    g.Restore(ist);
-                }
-
-                using (var pen = new Pen(Fade(th.Border, cardAlpha), 1.4f * _k))
-                    g.DrawPath(pen, card);
-
-                // Optional theme ribbon: a 3px coloured strip along the top edge, clipped to the rounded card.
-                if (th.TopStripe != null && th.TopStripe.Length > 0)
-                {
-                    var state = g.Save();
-                    g.SetClip(card, CombineMode.Intersect);
-                    int n = th.TopStripe.Length;
-                    float segW = _w / (float)n;
-                    for (int i = 0; i < n; i++)
-                    {
-                        using (var b = new SolidBrush(Fade(th.TopStripe[i], cardAlpha)))
-                            g.FillRectangle(b, i * segW, 0, segW + 0.6f, 3f * _k);
-                    }
-                    g.Restore(state);
-                }
-            }
-
-            if (_s.ShowHeader) DrawHeader(g, th, now);
+            var th = CurrentTheme;
+            if (_background == null)
+                _background = CardArt.Build(_w, _h, _k, th, _picture == null ? null : _picture.Image,
+                    _s.PictureOpacity, _s.CardOpacity);
+            g.DrawImageUnscaled(_background, 0, 0);
+            if (ShowTitleHeader) DrawHeader(g, th, now);
 
             float e = Ease(now - _lineAnimStart, 170);
             float rise = (1f - e) * 12f * _k;
@@ -724,9 +729,11 @@ namespace MusicBeePlugin
             if (_s.ShowNext && _nextShape != null) DrawSub(g, th, _nextShape, e, rise);
             if (_s.ShowProgress) DrawProgress(g, th, _songProgress);
 
+            if (!IsHandleCreated) return true;
             bool ok = Native.Push(Handle, _canvas, Left, Top, (byte)Math.Round(255.0 * _s.Opacity / 100.0));
             if (!ok && _pushErrCount++ < 6)
                 Plugin.Log("UpdateLayeredWindow failed: " + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+            return ok;
         }
 
         private void DrawMain(Graphics g, Theme th, Shape sh, float alpha, float yOffset)
@@ -737,9 +744,10 @@ namespace MusicBeePlugin
             g.TranslateTransform(dx, top);
             try
             {
-                if (!_s.Karaoke || _progress <= 0.0005)
+                if (!_s.Karaoke || _lastIdx == BeforeFirst || _progress <= 0.0005)
                 {
-                    using (var b = new SolidBrush(Fade(th.Unsung, alpha)))
+                    var color = !_s.Karaoke || _lastIdx == BeforeFirst ? th.SungB : th.Unsung;
+                    using (var b = new SolidBrush(Fade(color, alpha)))
                         g.FillPath(b, sh.Path);
                 }
                 else
@@ -937,12 +945,24 @@ namespace MusicBeePlugin
             var m = new ContextMenuStrip { ShowCheckMargin = true };
 
             var themeMenu = new ToolStripMenuItem("主题");
-            string[] themeNames = { "DeepSeek 蓝", "Kimi 墨", "三色绘恋", "MyGO × Ave Mujica", "影之刃零", "丝之歌", "悲恸之海" };
+            var themeNames = Theme.Names;
+            if (_picture != null)
+            {
+                var auto = new ToolStripMenuItem("从图片取色") { Checked = _s.AutoColor };
+                auto.Click += (a, b) => { _s.AutoColor = !_s.AutoColor; InvalidateCard(); _plugin.SaveSettings(); };
+                themeMenu.DropDownItems.Add(auto);
+                themeMenu.DropDownItems.Add(new ToolStripSeparator());
+            }
             for (int i = 0; i < themeNames.Length; i++)
             {
                 int idx = i;
-                var item = new ToolStripMenuItem(themeNames[i]) { Checked = _s.Theme == idx };
-                item.Click += (a, b) => { _s.Theme = idx; _plugin.SaveSettings(); };
+                var item = new ToolStripMenuItem(themeNames[i]) { Checked = _s.Theme == idx && (_picture == null || !_s.AutoColor) };
+                item.Click += (a, b) => {
+                    _s.Theme = idx;
+                    if (_picture != null) _s.AutoColor = false;
+                    InvalidateCard();
+                    _plugin.SaveSettings();
+                };
                 themeMenu.DropDownItems.Add(item);
             }
             m.Items.Add(themeMenu);
@@ -955,7 +975,7 @@ namespace MusicBeePlugin
             m.Items.Add(smaller);
 
             var karaoke = new ToolStripMenuItem("逐字染色") { CheckOnClick = true, Checked = _s.Karaoke };
-            karaoke.Click += (a, b) => { _s.Karaoke = karaoke.Checked; _plugin.SaveSettings(); };
+            karaoke.Click += (a, b) => { _s.Karaoke = karaoke.Checked; _dirty = true; _plugin.SaveSettings(); };
             m.Items.Add(karaoke);
 
             var next = new ToolStripMenuItem("显示下一句 / 翻译") { CheckOnClick = true, Checked = _s.ShowNext };
@@ -970,16 +990,21 @@ namespace MusicBeePlugin
             header.Click += (a, b) => { _s.ShowHeader = header.Checked; ApplySettings(); _plugin.SaveSettings(); };
             m.Items.Add(header);
 
-            var bgMenu = new ToolStripMenuItem("背景透明度");
-            foreach (var pct in new[] { 20, 35, 50, 65, 80, 100 })
+            var bgMenu = new ToolStripMenuItem("背景不透明度");
+            foreach (var pct in new[] { 0, 20, 35, 50, 65, 70, 80, 100 })
             {
                 int v = pct;
                 var it = new ToolStripMenuItem(v + "%") { Checked = _s.CardOpacity == v };
-                it.Click += (a, b) => { _s.CardOpacity = v; _plugin.SaveSettings(); };
+                it.Click += (a, b) => { _s.CardOpacity = v; InvalidateCard(); _plugin.SaveSettings(); };
                 bgMenu.DropDownItems.Add(it);
             }
             m.Items.Add(bgMenu);
 
+            var timing = new ToolStripMenuItem("歌词校时（" + _s.LyricsOffsetMs.ToString("+0;-0;0") + " ms）");
+            timing.DropDownItems.Add("提前 100 ms", null, (a, b) => ChangeOffset(100));
+            timing.DropDownItems.Add("延后 100 ms", null, (a, b) => ChangeOffset(-100));
+            timing.DropDownItems.Add("归零", null, (a, b) => ChangeOffset(0));
+            m.Items.Add(timing);
             m.Items.Add(new ToolStripSeparator());
 
             var setting = new ToolStripMenuItem("设置…");
@@ -998,9 +1023,17 @@ namespace MusicBeePlugin
             m.Show(this, pt);
         }
 
+        private void ChangeOffset(int delta)
+        {
+            _s.LyricsOffsetMs = delta == 0 ? 0 : Math.Max(-10000, Math.Min(10000, _s.LyricsOffsetMs + delta));
+            _songWidth = ComputeSongWidth();
+            _dirty = true;
+            _plugin.SaveSettings();
+        }
+
         private void ChangeFontSize(float delta)
         {
-            float ns = Math.Max(14f, Math.Min(48f, _s.FontSize + delta));
+            float ns = Math.Max(12f, Math.Min(48f, _s.FontSize + delta));
             if (Math.Abs(ns - _s.FontSize) < 0.01f) return;
             _s.FontSize = ns;
             ApplySettings();
@@ -1017,6 +1050,10 @@ namespace MusicBeePlugin
                 if (_trayMenu != null) { _trayMenu.Dispose(); _trayMenu = null; }
                 if (_trayIconNormal != null) { _trayIconNormal.Dispose(); _trayIconNormal = null; }
                 if (_trayIconLock != null) { _trayIconLock.Dispose(); _trayIconLock = null; }
+                if (_menu != null) { _menu.Dispose(); _menu = null; }
+                if (_picture != null) { _picture.Dispose(); _picture = null; }
+                InvalidateCard();
+                if (_mainFont != null) { _mainFont.Dispose(); _subFont.Dispose(); _smallFont.Dispose(); }
                 ClearShapes();
                 if (_g != null) _g.Dispose();
                 if (_canvas != null) _canvas.Dispose();
