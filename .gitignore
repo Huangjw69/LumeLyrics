@@ -1,4 +1,9 @@
-# build output (dist zip is committed on purpose)
+# User artwork and development output must stay out of the published tree.
+assets/
+*.conf
+dist/*.zip
+# Only package named distribution files, never private imports.
+*.lumeskin
 build/
 *.user
 *.suo

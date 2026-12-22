@@ -9,7 +9,33 @@ namespace MusicBeePlugin
     /// <summary>Plain key=value settings; no external serializer dependency.</summary>
     internal sealed class Settings
     {
-        public int Theme = 0;            // 0 = DeepSeek 蓝, 1 = Kimi 墨
+        // Persist a file name, never a directory index. The palette is also the missing-file fallback.
+        public string SkinFile = "01-deepseek.lumeskin";
+        public int Theme = 0;
+        private static readonly string[] LegacySkins = {
+            "01-deepseek.lumeskin", "02-kimi.lumeskin", "HD-03-sansai.lumeskin",
+            "08-mygo-ave-mujica.lumeskin", "HD-05-phantom.lumeskin", "HD-04-sea.lumeskin", "HD-04-sea.lumeskin"
+        };
+
+        public Skin FindSkin(List<Skin> skins)
+        {
+            return skins.Find(item => string.Equals(item.FileName, SkinFile, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public void SelectSkin(Skin skin)
+        {
+            PicturePath = "";
+            SkinFile = skin == null ? "" : skin.FileName;
+            if (skin == null) return;
+            Theme = skin.Palette;
+            AutoColor = skin.AutoColor;
+            PictureOpacity = skin.Opacity;
+        }
+
+        public string PicturePath = "";
+        public int PictureOpacity = 55;
+        public bool AutoColor = true;
+        public int LyricsOffsetMs = 0;    // positive = lyrics ahead of playback
         public float FontSize = 22f;
         public bool Karaoke = true;
         public bool ShowNext = true;
@@ -24,9 +50,21 @@ namespace MusicBeePlugin
         public int PosX = int.MinValue;
         public int PosY = int.MinValue;
 
+        private static int ReadInt(string value, int fallback)
+        {
+            int n;
+            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) ? n : fallback;
+        }
+
+        private static bool ReadBool(string value, bool fallback)
+        {
+            return value == "1" || (value != "0" && fallback);
+        }
+
         public static Settings Load(string path)
         {
             var s = new Settings();
+            bool hasSkin = false;
             try
             {
                 if (!File.Exists(path)) return s;
@@ -39,20 +77,33 @@ namespace MusicBeePlugin
                     var val = line.Substring(eq + 1).Trim();
                     switch (key)
                     {
-                        case "Theme": int.TryParse(val, out s.Theme); break;
-                        case "FontSize": float.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out s.FontSize); break;
-                        case "Karaoke": s.Karaoke = val == "1"; break;
-                        case "ShowNext": s.ShowNext = val == "1"; break;
-                        case "ShowHeader": s.ShowHeader = val == "1"; break;
-                        case "ShowProgress": s.ShowProgress = val == "1"; break;
-                        case "HideOnPause": s.HideOnPause = val == "1"; break;
-                        case "HideOnStop": s.HideOnStop = val == "1"; break;
-                        case "Opacity": int.TryParse(val, out s.Opacity); break;
-                        case "CardOpacity": int.TryParse(val, out s.CardOpacity); break;
-                        case "Locked": s.Locked = val == "1"; break;
-                        case "Hidden": s.Hidden = val == "1"; break;
-                        case "PosX": int.TryParse(val, out s.PosX); break;
-                        case "PosY": int.TryParse(val, out s.PosY); break;
+                        case "SkinFile":
+                            hasSkin = true;
+                            s.SkinFile = val.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&
+                                val.EndsWith(".lumeskin", StringComparison.OrdinalIgnoreCase) ? val : "";
+                            break;
+                        case "Theme": s.Theme = ReadInt(val, s.Theme); break;
+                        case "PicturePath": s.PicturePath = val; break;
+                        case "PictureOpacity": s.PictureOpacity = ReadInt(val, s.PictureOpacity); break;
+                        case "AutoColor": s.AutoColor = ReadBool(val, s.AutoColor); break;
+                        case "LyricsOffsetMs": s.LyricsOffsetMs = ReadInt(val, s.LyricsOffsetMs); break;
+                        case "FontSize":
+                            float size;
+                            if (float.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out size)
+                                && !float.IsNaN(size) && !float.IsInfinity(size)) s.FontSize = size;
+                            break;
+                        case "Karaoke": s.Karaoke = ReadBool(val, s.Karaoke); break;
+                        case "ShowNext": s.ShowNext = ReadBool(val, s.ShowNext); break;
+                        case "ShowHeader": s.ShowHeader = ReadBool(val, s.ShowHeader); break;
+                        case "ShowProgress": s.ShowProgress = ReadBool(val, s.ShowProgress); break;
+                        case "HideOnPause": s.HideOnPause = ReadBool(val, s.HideOnPause); break;
+                        case "HideOnStop": s.HideOnStop = ReadBool(val, s.HideOnStop); break;
+                        case "Opacity": s.Opacity = ReadInt(val, s.Opacity); break;
+                        case "CardOpacity": s.CardOpacity = ReadInt(val, s.CardOpacity); break;
+                        case "Locked": s.Locked = ReadBool(val, s.Locked); break;
+                        case "Hidden": s.Hidden = ReadBool(val, s.Hidden); break;
+                        case "PosX": s.PosX = ReadInt(val, s.PosX); break;
+                        case "PosY": s.PosY = ReadInt(val, s.PosY); break;
                     }
                 }
             }
@@ -60,6 +111,18 @@ namespace MusicBeePlugin
             {
                 // fall back to defaults
             }
+            if (s.Theme < 0 || s.Theme >= MusicBeePlugin.Theme.Names.Length) s.Theme = 0;
+            if (!hasSkin)
+            {
+                // Only pre-Beta 2 configs used 3 for the duet. Named MyGO skins keep palette 3.
+                if (s.Theme >= LegacySkins.Length) s.Theme = 0;
+                s.SkinFile = string.IsNullOrEmpty(s.PicturePath) ? LegacySkins[s.Theme] : "";
+                if (s.Theme == 3) s.Theme = 7;
+                else if (s.Theme == 5) s.Theme = 6;
+            }
+            if (!string.IsNullOrEmpty(s.PicturePath)) s.SkinFile = "";
+            s.PictureOpacity = Math.Max(0, Math.Min(100, s.PictureOpacity));
+            s.LyricsOffsetMs = Math.Max(-10000, Math.Min(10000, s.LyricsOffsetMs));
             if (s.FontSize < 12f) s.FontSize = 12f;
             if (s.FontSize > 48f) s.FontSize = 48f;
             if (s.Opacity < 30) s.Opacity = 30;
@@ -73,7 +136,12 @@ namespace MusicBeePlugin
         {
             var lines = new List<string>
             {
+                "SkinFile=" + (SkinFile ?? "").Replace("\r", "").Replace("\n", ""),
                 "Theme=" + Theme.ToString(CultureInfo.InvariantCulture),
+                "PicturePath=" + (PicturePath ?? "").Replace("\r", "").Replace("\n", ""),
+                "PictureOpacity=" + PictureOpacity.ToString(CultureInfo.InvariantCulture),
+                "AutoColor=" + (AutoColor ? "1" : "0"),
+                "LyricsOffsetMs=" + LyricsOffsetMs.ToString(CultureInfo.InvariantCulture),
                 "FontSize=" + FontSize.ToString("0.#", CultureInfo.InvariantCulture),
                 "Karaoke=" + (Karaoke ? "1" : "0"),
                 "ShowNext=" + (ShowNext ? "1" : "0"),
